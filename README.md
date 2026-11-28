@@ -15,7 +15,7 @@ By default the only thing the extension shows is the toast when shuffling starts
 ## Turning it off
 Click the extension's toolbar icon (pin it via the puzzle-piece menu) and flip **Take over Shuffle**. When off, YT Music's native shuffle works as normal, and any active session ends.
 
-The popup also has a **Show manual Shuffle button** option (off by default) that adds a 🔀 button on playlist pages as a fallback. Turning it on also turns on the progress pill, which you can then switch off separately.
+The popup also has a **Show manual Shuffle button** option (off by default) that adds a True Shuffle button on playlist pages as a fallback. Turning it on also turns on the progress pill, which you can then switch off separately.
 
 When True Shuffle takes over, a toast slides in at the bottom-right saying it's active. If something goes wrong it says so there, and your click falls through to YT Music's own shuffle.
 

@@ -83,9 +83,33 @@
   // ---------- playback control ----------
   let advancing = false;
   let navToken = 0;
+  let settledId = null;        // video id the player settled on after our last navigation
+  let lastRemaining = Infinity; // seconds left in the current track at the last check
+
+  // What's loaded, as the player itself reports it. The URL is NOT reliable: in a
+  // signed-in session YT Music keeps the page on /playlist while the track changes.
+  function currentId() {
+    const mp = document.getElementById('movie_player');
+    const d = mp && typeof mp.getVideoData === 'function' ? mp.getVideoData() : null;
+    return (d && d.video_id) || new URL(location.href).searchParams.get('v');
+  }
+
+  // Position within the CURRENT TRACK. The <video> element can't be used: YT Music appends
+  // the next song to the same stream for gapless playback, so video.duration keeps growing
+  // and 'ended' never fires. getProgressState().seekableEnd is the real track length.
+  function trackPos() {
+    const mp = document.getElementById('movie_player');
+    const ps = mp && typeof mp.getProgressState === 'function' ? mp.getProgressState() : null;
+    if (ps && isFinite(ps.seekableEnd) && ps.seekableEnd > 0) return { cur: ps.current, len: ps.seekableEnd };
+    const bar = document.querySelector('ytmusic-player-bar #progress-bar');
+    if (bar && +bar.max > 0) return { cur: +bar.value, len: +bar.max };
+    return null;
+  }
 
   function goTo(videoId) {
     advancing = true;
+    settledId = null;
+    lastRemaining = Infinity;
     const endpoint = {
       watchEndpoint: {
         videoId,
@@ -100,13 +124,6 @@
     const fire = () => {
       const app = document.querySelector('ytmusic-app');
       if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { detail: { endpoint }, bubbles: true, composed: true }));
-    };
-    // What's currently loaded, as the player itself reports it. The URL is NOT reliable:
-    // in a signed-in session YT Music keeps the page on /playlist while the track changes.
-    const currentId = () => {
-      const mp = document.getElementById('movie_player');
-      const d = mp && typeof mp.getVideoData === 'function' ? mp.getVideoData() : null;
-      return (d && d.video_id) || new URL(location.href).searchParams.get('v');
     };
     // Must be read BEFORE firing: the player/URL can update synchronously.
     const prevId = currentId();
@@ -129,6 +146,7 @@
         clearInterval(poll);
         setTimeout(() => {
           if (mine !== navToken) return;
+          settledId = currentId();
           advancing = false;
           const v = document.querySelector('video');
           if (v && v.paused) v.play().catch(() => {});
@@ -157,8 +175,9 @@
   const prev = () => {
     const s = load();
     if (!s) return;
-    const v = document.querySelector('video');
-    if (v && v.currentTime > 3) { v.currentTime = 0; return; }
+    const p = trackPos();
+    const mp = document.getElementById('movie_player');
+    if (p && p.cur > 3 && mp && typeof mp.seekTo === 'function') { mp.seekTo(0, true); return; }
     playIndex(s.idx - 1);
   };
 
@@ -197,36 +216,103 @@
     }
   }
 
+  // ---------- styling (matches YT Music's dark theme) ----------
+  // Built with DOM calls, not innerHTML: YT Music enforces Trusted Types and blocks string HTML.
+  const ICON_PATHS = {
+    shuffle: 'M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z',
+    error: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
+  };
+  function iconEl(name) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', ICON_PATHS[name]);
+    svg.appendChild(path);
+    const wrap = document.createElement('span');
+    wrap.className = 'ts-ico';
+    wrap.appendChild(svg);
+    return wrap;
+  }
+  function textEl(t, cls) {
+    const el = document.createElement('span');
+    if (cls) el.className = cls;
+    el.textContent = t;
+    return el;
+  }
+  function ensureStyle() {
+    if (document.getElementById('true-shuffle-style')) return;
+    const st = document.createElement('style');
+    st.id = 'true-shuffle-style';
+    st.textContent = `
+      #true-shuffle-toast, #true-shuffle-bar, #true-shuffle-btn {
+        font-family: Roboto, "YouTube Sans", Arial, sans-serif; letter-spacing: .2px;
+        -webkit-font-smoothing: antialiased; box-sizing: border-box;
+      }
+      .ts-ico { display: inline-flex; flex: none; }
+      .ts-ico svg { width: 20px; height: 20px; fill: currentColor; }
+      #true-shuffle-toast {
+        position: fixed; right: 16px; bottom: 88px; z-index: 100000;
+        display: flex; align-items: center; gap: 12px; max-width: 360px;
+        padding: 14px 16px; background: #212121; color: #fff;
+        border: 1px solid rgba(255,255,255,.1); border-radius: 8px;
+        box-shadow: 0 4px 32px rgba(0,0,0,.5);
+        font-size: 14px; line-height: 20px; pointer-events: none;
+        transform: translateX(calc(100% + 24px)); opacity: 0;
+        transition: transform .35s cubic-bezier(.2,.8,.2,1), opacity .25s;
+      }
+      #true-shuffle-toast.ts-show { transform: none; opacity: 1; }
+      #true-shuffle-toast.ts-error .ts-ico { color: #ff4e45; }
+      .ts-spin {
+        width: 18px; height: 18px; margin: 1px; flex: none; border-radius: 50%;
+        border: 2px solid rgba(255,255,255,.25); border-top-color: #fff;
+        animation: ts-rot .8s linear infinite;
+      }
+      @keyframes ts-rot { to { transform: rotate(360deg); } }
+      #true-shuffle-bar {
+        position: fixed; left: 16px; bottom: 88px; z-index: 99999;
+        display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px;
+        background: #212121; color: #fff; border: 1px solid rgba(255,255,255,.1);
+        border-radius: 999px; box-shadow: 0 4px 32px rgba(0,0,0,.5);
+        font-size: 13px; font-weight: 500;
+      }
+      #true-shuffle-bar .ts-count { color: #aaa; font-weight: 400; margin-right: 4px; }
+      #true-shuffle-bar .ts-stop {
+        border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer;
+        background: rgba(255,255,255,.1); color: #fff; font: inherit;
+      }
+      #true-shuffle-bar .ts-stop:hover { background: rgba(255,255,255,.2); }
+      #true-shuffle-btn {
+        position: fixed; left: 16px; bottom: 136px; z-index: 99999;
+        display: flex; align-items: center; gap: 8px; padding: 10px 18px 10px 14px;
+        border: 0; border-radius: 999px; cursor: pointer; background: #fff; color: #030303;
+        font-size: 14px; font-weight: 500; box-shadow: 0 4px 32px rgba(0,0,0,.5);
+      }
+      #true-shuffle-btn:hover { background: #e6e6e6; }
+      #true-shuffle-btn:disabled { opacity: .6; cursor: default; }
+    `;
+    document.head.appendChild(st);
+  }
+
   // ---------- toast (slides in bottom-right) ----------
   let toastEl = null, toastTimer = null;
   function showToast(text, { kind = 'info', sticky = false, ms = 3500 } = {}) {
+    ensureStyle();
     if (!toastEl) {
       toastEl = document.createElement('div');
       toastEl.id = 'true-shuffle-toast';
-      Object.assign(toastEl.style, {
-        position: 'fixed', right: '16px', bottom: '96px', zIndex: 100000,
-        maxWidth: '320px', padding: '12px 16px', borderRadius: '8px',
-        color: '#fff', font: '500 13px/1.35 Roboto, sans-serif',
-        boxShadow: '0 4px 16px rgba(0,0,0,.5)',
-        transform: 'translateX(calc(100% + 24px))', opacity: '0',
-        transition: 'transform .3s cubic-bezier(.2,.8,.2,1), opacity .3s',
-        pointerEvents: 'none',
-      });
+      toastEl.setAttribute('role', 'status');
       document.body.appendChild(toastEl);
     }
-    toastEl.textContent = (kind === 'ok' ? '🔀 ' : kind === 'error' ? '⚠️ ' : '🔀 ') + text;
-    toastEl.style.background = kind === 'error' ? '#b3261e' : kind === 'ok' ? '#1e7a3c' : '#2b2b2b';
-    // force a reflow so the slide-in animates even on first show
-    void toastEl.offsetWidth;
-    toastEl.style.transform = 'translateX(0)';
-    toastEl.style.opacity = '1';
+    // info = loading spinner, ok = shuffle icon, error = error icon
+    const icon = kind === 'info' ? textEl('', 'ts-spin') : iconEl(kind === 'error' ? 'error' : 'shuffle');
+    toastEl.replaceChildren(icon, textEl(text));
+    toastEl.classList.toggle('ts-error', kind === 'error');
+    void toastEl.offsetWidth; // reflow so the slide-in animates on first show
+    toastEl.classList.add('ts-show');
     clearTimeout(toastTimer);
-    if (!sticky) {
-      toastTimer = setTimeout(() => {
-        toastEl.style.transform = 'translateX(calc(100% + 24px))';
-        toastEl.style.opacity = '0';
-      }, ms);
-    }
+    if (!sticky) toastTimer = setTimeout(() => toastEl.classList.remove('ts-show'), ms);
   }
 
   // ---------- enabled flag (set by bridge.js from chrome.storage) ----------
@@ -253,12 +339,18 @@
     }
     return null;
   }
+  // Our interception swallows the click, so YT Music never closes its own popup menu.
+  function closeMenu(el) {
+    const dd = el.closest && el.closest('tp-yt-iron-dropdown');
+    if (dd && typeof dd.close === 'function') dd.close();
+  }
   document.addEventListener('click', (e) => {
     if (bypass || !isEnabled() || !location.pathname.startsWith('/playlist') || !playlistIdFromUrl()) return;
     const el = nativeShuffleEl(e.composedPath());
     if (!el) return;
     e.stopImmediatePropagation();
     e.preventDefault();
+    closeMenu(el);
     startShuffle({ nativeEl: el });
   }, true);
 
@@ -280,39 +372,43 @@
   }
   setInterval(hookMediaKeys, 2000);
 
-  function hookVideo() {
-    const v = document.querySelector('video');
-    if (!v || v.__trueShuffle) return;
-    v.__trueShuffle = true;
-    v.addEventListener('timeupdate', () => {
-      if (advancing || !load() || !isFinite(v.duration) || v.duration < 5) return;
-      if (v.duration - v.currentTime < 0.35) next(); // beat YT's own autoplay to it
-    });
-    v.addEventListener('ended', () => { if (!advancing && load()) next(); });
-  }
-  setInterval(hookVideo, 1000);
+  // Auto-advance. Runs often because the window before the song ends is short, and we
+  // must move first or YT Music's own autoplay picks a song from its queue instead.
+  setInterval(() => {
+    if (advancing || !load()) return;
+    const id = currentId();
+    if (settledId && id && id !== settledId) {
+      // The track changed and we didn't do it.
+      if (lastRemaining < 3) {
+        next(); // YT Music's autoplay beat us to the end of the song: take over again
+      } else {
+        clear(); // the user picked something else in YT Music: leave the shuffle
+        settledId = null;
+        renderBar();
+      }
+      return;
+    }
+    const p = trackPos();
+    if (!p) return;
+    lastRemaining = p.len - p.cur;
+    if (lastRemaining >= 0 && lastRemaining < 0.7) next();
+  }, 150);
 
   // ---------- UI ----------
-  function styleBtn(el) {
-    Object.assign(el.style, {
-      position: 'fixed', left: '16px', zIndex: 99999, padding: '10px 16px',
-      border: 'none', borderRadius: '999px', background: '#fff', color: '#000',
-      font: '600 13px Roboto, sans-serif', cursor: 'pointer',
-      boxShadow: '0 2px 10px rgba(0,0,0,.5)',
-    });
-  }
-
   function renderBtn() {
     const onPlaylist = isEnabled() && showButton() && location.pathname.startsWith('/playlist') && playlistIdFromUrl();
     let btn = document.getElementById(BTN_ID);
     if (!onPlaylist) { if (btn) btn.remove(); return; }
     if (btn) return;
+    ensureStyle();
     btn = document.createElement('button');
     btn.id = BTN_ID;
-    btn.textContent = '🔀 True Shuffle';
-    styleBtn(btn);
-    btn.style.bottom = '90px';
-    btn.addEventListener('click', () => startShuffle({ setLabel: (t) => { btn.textContent = t || '🔀 True Shuffle'; } }));
+    const setText = (t) => {
+      btn.replaceChildren(iconEl('shuffle'), document.createTextNode(t || 'True Shuffle'));
+      btn.disabled = !!t;
+    };
+    setText(null);
+    btn.addEventListener('click', () => startShuffle({ setLabel: setText }));
     document.body.appendChild(btn);
   }
 
@@ -321,24 +417,18 @@
     let bar = document.getElementById(BAR_ID);
     if (!s || !isEnabled() || !showProgress()) { if (bar) bar.remove(); return; }
     if (!bar) {
+      ensureStyle();
       bar = document.createElement('div');
       bar.id = BAR_ID;
-      styleBtn(bar);
-      bar.style.bottom = '140px';
-      bar.style.cursor = 'default';
-      bar.style.display = 'flex';
-      bar.style.gap = '10px';
-      bar.style.alignItems = 'center';
-      const txt = document.createElement('span');
       const stop = document.createElement('button');
+      stop.className = 'ts-stop';
       stop.textContent = 'Stop';
       stop.title = 'End true shuffle and return to normal YT Music behavior';
-      Object.assign(stop.style, { border: 'none', background: '#e5e5e5', borderRadius: '999px', padding: '4px 10px', cursor: 'pointer', font: 'inherit' });
       stop.addEventListener('click', () => { clear(); renderBar(); });
-      bar.append(txt, stop);
+      bar.append(iconEl('shuffle'), textEl('Shuffled'), textEl('', 'ts-count'), stop);
       document.body.appendChild(bar);
     }
-    bar.firstChild.textContent = `🔀 Shuffled ${s.idx + 1} / ${s.order.length}`;
+    bar.querySelector('.ts-count').textContent = `${s.idx + 1} / ${s.order.length}`;
   }
 
   setInterval(() => {

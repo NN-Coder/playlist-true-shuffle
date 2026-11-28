@@ -1,28 +1,36 @@
 <!doctype html>
 <meta charset="utf-8">
-<style>
-  body { width: 260px; margin: 0; padding: 14px 16px; font: 14px -apple-system, Roboto, sans-serif; }
-  h1 { font-size: 14px; margin: 0 0 12px; }
-  label { display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
-  .sw { position: relative; width: 38px; height: 22px; }
-  .sw input { opacity: 0; width: 0; height: 0; }
-  .sl { position: absolute; inset: 0; background: #bbb; border-radius: 22px; transition: .15s; }
-  .sl::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
-  input:checked + .sl { background: #e62117; }
-  input:checked + .sl::before { transform: translateX(16px); }
-  p { margin: 10px 0 0; font-size: 12px; color: #666; }
-</style>
-<h1>YT Music True Shuffle</h1>
-<label>Take over Shuffle
-  <span class="sw"><input type="checkbox" id="enabled"><span class="sl"></span></span>
+<link rel="stylesheet" href="popup.css">
+<header>
+  <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg></span>
+  <div>
+    <h1>True Shuffle</h1>
+    <p class="sub">for YouTube Music</p>
+  </div>
+</header>
+
+<label class="row">
+  <span class="txt">
+    <span class="name">Take over Shuffle</span>
+    <span class="desc" id="hint"></span>
+  </span>
+  <span class="switch"><input type="checkbox" id="enabled"><span class="track"></span></span>
 </label>
-<p id="hint"></p>
-<label style="margin-top:14px">Show manual Shuffle button
-  <span class="sw"><input type="checkbox" id="showButton"><span class="sl"></span></span>
-</label>
-<p>Adds a 🔀 button on playlist pages as a fallback. Also turns on the progress pill.</p>
-<label style="margin-top:14px">Show playlist progress
-  <span class="sw"><input type="checkbox" id="showProgress"><span class="sl"></span></span>
-</label>
-<p>A small “Shuffled 3 / 228” pill with a Stop button.</p>
+
+<div class="group" id="group">
+  <label class="row">
+    <span class="txt">
+      <span class="name">Show manual shuffle button</span>
+      <span class="desc">Adds a True Shuffle button to playlist pages. Also turns on progress.</span>
+    </span>
+    <span class="switch"><input type="checkbox" id="showButton"><span class="track"></span></span>
+  </label>
+  <label class="row">
+    <span class="txt">
+      <span class="name">Show playlist progress</span>
+      <span class="desc">A small “3 / 228” indicator with a Stop button.</span>
+    </span>
+    <span class="switch"><input type="checkbox" id="showProgress"><span class="track"></span></span>
+  </label>
+</div>
 <script src="popup.js"></script>
