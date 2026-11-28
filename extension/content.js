@@ -101,17 +101,31 @@
       const app = document.querySelector('ytmusic-app');
       if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { detail: { endpoint }, bubbles: true, composed: true }));
     };
+    // What's currently loaded, as the player itself reports it. The URL is NOT reliable:
+    // in a signed-in session YT Music keeps the page on /playlist while the track changes.
+    const currentId = () => {
+      const mp = document.getElementById('movie_player');
+      const d = mp && typeof mp.getVideoData === 'function' ? mp.getVideoData() : null;
+      return (d && d.video_id) || new URL(location.href).searchParams.get('v');
+    };
+    // Must be read BEFORE firing: the player/URL can update synchronously.
+    const prevId = currentId();
     fire();
 
-    // Wait for YT Music's router to land on the track. The URL can lag a few seconds on
-    // big playlists, so be patient, retry once, and only hard-reload as a last resort.
+    // Wait for YT Music to load the track, retrying once if nothing happens.
     const mine = ++navToken;
     const started = Date.now();
+    // YT Music may swap in a sibling ID for the same song (e.g. audio vs video version),
+    // so "landed" means the loaded track changed (or already matches what we asked for).
+    const landed = () => {
+      const id = currentId();
+      return id === videoId || id !== prevId;
+    };
     let retried = false;
     const poll = setInterval(() => {
       if (mine !== navToken) return clearInterval(poll); // superseded by a newer track
       const elapsed = Date.now() - started;
-      if (location.href.includes(videoId)) {
+      if (landed()) {
         clearInterval(poll);
         setTimeout(() => {
           if (mine !== navToken) return;
@@ -123,19 +137,13 @@
         retried = true;
         fire();
       } else if (elapsed > 8000) {
+        // Never force a full page load: it stops playback and triggers "Leave site?".
         clearInterval(poll);
-        hardNavigate(`/watch?v=${videoId}`);
+        advancing = false;
+        showToast('Couldn’t switch tracks. Try Next again.', { kind: 'error', ms: 5000 });
       }
     }, 250);
     renderBar();
-  }
-
-  // Full page load without YT Music's "Leave site?" prompt (it registers a beforeunload
-  // handler; a capturing listener added now runs first and stops it).
-  function hardNavigate(url) {
-    window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true);
-    window.onbeforeunload = null;
-    location.assign(url);
   }
 
   function playIndex(i) {
