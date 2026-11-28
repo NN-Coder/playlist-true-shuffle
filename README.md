@@ -10,12 +10,12 @@ exact order. The order is fixed for the browser tab's session, so Previous/Next 
 2. **Load unpacked** → select the `extension/` folder (reload it after updating).
 3. Open any playlist on music.youtube.com and click YT Music's own shuffle: the **Shuffle** button in the header, or **Shuffle play** in the three-dots menu under the title. The extension intercepts it and plays a true random order.
 
-A small pill shows your position (e.g. `Shuffled 3 / 250`) with a **Stop** button. Next/Previous buttons and media keys follow the shuffled order. Closing the tab ends the session.
+By default the only thing the extension shows is the toast when shuffling starts. An optional pill (**Show playlist progress**, off by default) shows your position, e.g. `Shuffled 3 / 250`, with a **Stop** button. Next/Previous buttons and media keys follow the shuffled order. Closing the tab ends the session.
 
 ## Turning it off
 Click the extension's toolbar icon (pin it via the puzzle-piece menu) and flip **Take over Shuffle**. When off, YT Music's native shuffle works as normal, and any active session ends.
 
-The popup also has a **Show manual Shuffle button** option (off by default) that adds a 🔀 button on playlist pages as a fallback.
+The popup also has a **Show manual Shuffle button** option (off by default) that adds a 🔀 button on playlist pages as a fallback. Turning it on also turns on the progress pill, which you can then switch off separately.
 
 When True Shuffle takes over, a toast slides in at the bottom-right saying it's active. If something goes wrong it says so there, and your click falls through to YT Music's own shuffle.
 

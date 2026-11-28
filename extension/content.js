@@ -82,6 +82,7 @@
 
   // ---------- playback control ----------
   let advancing = false;
+  let navToken = 0;
 
   function goTo(videoId) {
     advancing = true;
@@ -96,18 +97,45 @@
         webCommandMetadata: { url: `/watch?v=${videoId}`, webPageType: 'WEB_PAGE_TYPE_WATCH', rootVe: 102830 },
       },
     };
-    const app = document.querySelector('ytmusic-app');
-    if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { detail: { endpoint }, bubbles: true, composed: true }));
-    // Fallback if the router ignored us.
-    setTimeout(() => {
-      if (!location.href.includes(videoId)) location.assign(`/watch?v=${videoId}`);
-    }, 2500);
-    setTimeout(() => {
-      advancing = false;
-      const v = document.querySelector('video');
-      if (v && v.paused && location.href.includes(videoId)) v.play().catch(() => {});
-    }, 3000);
+    const fire = () => {
+      const app = document.querySelector('ytmusic-app');
+      if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { detail: { endpoint }, bubbles: true, composed: true }));
+    };
+    fire();
+
+    // Wait for YT Music's router to land on the track. The URL can lag a few seconds on
+    // big playlists, so be patient, retry once, and only hard-reload as a last resort.
+    const mine = ++navToken;
+    const started = Date.now();
+    let retried = false;
+    const poll = setInterval(() => {
+      if (mine !== navToken) return clearInterval(poll); // superseded by a newer track
+      const elapsed = Date.now() - started;
+      if (location.href.includes(videoId)) {
+        clearInterval(poll);
+        setTimeout(() => {
+          if (mine !== navToken) return;
+          advancing = false;
+          const v = document.querySelector('video');
+          if (v && v.paused) v.play().catch(() => {});
+        }, 500);
+      } else if (!retried && elapsed > 4000) {
+        retried = true;
+        fire();
+      } else if (elapsed > 8000) {
+        clearInterval(poll);
+        hardNavigate(`/watch?v=${videoId}`);
+      }
+    }, 250);
     renderBar();
+  }
+
+  // Full page load without YT Music's "Leave site?" prompt (it registers a beforeunload
+  // handler; a capturing listener added now runs first and stops it).
+  function hardNavigate(url) {
+    window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true);
+    window.onbeforeunload = null;
+    location.assign(url);
   }
 
   function playIndex(i) {
@@ -196,6 +224,7 @@
   // ---------- enabled flag (set by bridge.js from chrome.storage) ----------
   const isEnabled = () => document.documentElement.dataset.trueShuffleEnabled !== 'false';
   const showButton = () => document.documentElement.dataset.trueShuffleButton === 'true'; // off by default
+  const showProgress = () => document.documentElement.dataset.trueShuffleProgress === 'true'; // off by default
 
   // ---------- intercept YT Music's own Shuffle button ----------
   const HEADER_SEL = 'ytmusic-responsive-header-renderer, ytmusic-detail-header-renderer, ytmusic-immersive-header-renderer, ytmusic-header-renderer';
@@ -282,7 +311,7 @@
   function renderBar() {
     const s = load();
     let bar = document.getElementById(BAR_ID);
-    if (!s) { if (bar) bar.remove(); return; }
+    if (!s || !isEnabled() || !showProgress()) { if (bar) bar.remove(); return; }
     if (!bar) {
       bar = document.createElement('div');
       bar.id = BAR_ID;
