@@ -106,6 +106,17 @@
     return null;
   }
 
+  // YT Music opens the full player page whenever a music-video track starts (clicking such a
+  // row in a playlist does the same natively). Stay on the page the user was on instead.
+  const playerPageOpen = () => {
+    const layout = document.querySelector('ytmusic-app-layout');
+    return !!layout && layout.hasAttribute('player-page-open');
+  };
+  const closePlayerPage = () => {
+    const t = document.querySelector('ytmusic-player-bar .toggle-player-page-button');
+    if (t) t.click();
+  };
+
   function goTo(videoId) {
     advancing = true;
     settledId = null;
@@ -127,6 +138,7 @@
     };
     // Must be read BEFORE firing: the player/URL can update synchronously.
     const prevId = currentId();
+    const pageWasOpen = playerPageOpen();
     fire();
 
     // Wait for YT Music to load the track, retrying once if nothing happens.
@@ -144,6 +156,10 @@
       const elapsed = Date.now() - started;
       if (landed()) {
         clearInterval(poll);
+        // The layout flips a moment after the track loads, so check twice.
+        const restoreLayout = () => { if (mine === navToken && !pageWasOpen && playerPageOpen()) closePlayerPage(); };
+        setTimeout(restoreLayout, 800);
+        setTimeout(restoreLayout, 2000);
         setTimeout(() => {
           if (mine !== navToken) return;
           settledId = currentId();
