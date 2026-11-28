@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "YT Music True Shuffle",
+  "version": "1.1.0",
+  "description": "Truly random (Fisher-Yates) shuffle for YouTube Music playlists. No algorithm picks what plays next.",
+  "permissions": ["storage"],
+  "action": { "default_title": "True Shuffle", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://music.youtube.com/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://music.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ]
+}
