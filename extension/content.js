@@ -4,9 +4,7 @@
   if (window.__trueShuffleLoaded) return;
   window.__trueShuffleLoaded = true;
 
-  const STORE = 'trueShuffle.session';
-  const BTN_ID = 'true-shuffle-btn';
-  const BAR_ID = 'true-shuffle-bar';
+  const DOCK_ID = 'true-shuffle-dock';
 
   // ---------- randomness ----------
   function randInt(n) {
@@ -26,9 +24,12 @@
   }
 
   // ---------- session (one fixed order per tab session) ----------
-  const load = () => { try { return JSON.parse(sessionStorage.getItem(STORE)); } catch { return null; } };
-  const save = (s) => sessionStorage.setItem(STORE, JSON.stringify(s));
-  const clear = () => sessionStorage.removeItem(STORE);
+  // Kept in memory only: a page refresh stops playback, so it should end the session too.
+  // (sessionStorage would resurrect a stale session with nothing playing.)
+  let session = null;
+  const load = () => session;
+  const save = (s) => { session = s; };
+  const clear = () => { session = null; };
 
   // ---------- fetching the full playlist ----------
   function playlistIdFromUrl() {
@@ -177,7 +178,7 @@
         showToast('Couldn’t switch tracks. Try Next again.', { kind: 'error', ms: 5000 });
       }
     }, 250);
-    renderBar();
+    renderDock();
   }
 
   function playIndex(i) {
@@ -262,7 +263,7 @@
     const st = document.createElement('style');
     st.id = 'true-shuffle-style';
     st.textContent = `
-      #true-shuffle-toast, #true-shuffle-bar, #true-shuffle-btn {
+      #true-shuffle-toast, #true-shuffle-dock {
         font-family: Roboto, "YouTube Sans", Arial, sans-serif; letter-spacing: .2px;
         -webkit-font-smoothing: antialiased; box-sizing: border-box;
       }
@@ -286,27 +287,37 @@
         animation: ts-rot .8s linear infinite;
       }
       @keyframes ts-rot { to { transform: rotate(360deg); } }
-      #true-shuffle-bar {
+      /* One element that is the "True Shuffle" button while idle and morphs into the
+         progress pill while a shuffle is running. */
+      #true-shuffle-dock {
         position: fixed; left: 16px; bottom: 88px; z-index: 99999;
-        display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px;
+        height: 38px; overflow: hidden; border-radius: 999px;
         background: #212121; color: #fff; border: 1px solid rgba(255,255,255,.1);
-        border-radius: 999px; box-shadow: 0 4px 32px rgba(0,0,0,.5);
-        font-size: 13px; font-weight: 500;
+        box-shadow: 0 4px 32px rgba(0,0,0,.5); font-size: 13px; font-weight: 500;
+        transition: width .35s cubic-bezier(.2,.8,.2,1), background .15s;
+        animation: ts-dock-in .3s cubic-bezier(.2,.8,.2,1);
       }
-      #true-shuffle-bar .ts-count { color: #aaa; font-weight: 400; margin-right: 4px; }
-      #true-shuffle-bar .ts-stop {
+      @keyframes ts-dock-in { from { opacity: 0; transform: translateY(8px); } }
+      #true-shuffle-dock[data-state="idle"]:hover { background: #333; }
+      #true-shuffle-dock .ts-layer {
+        position: absolute; left: 0; top: 0; height: 100%;
+        display: flex; align-items: center; gap: 8px; white-space: nowrap;
+        opacity: 0; pointer-events: none; transition: opacity .2s;
+      }
+      #true-shuffle-dock[data-state="idle"] .ts-idle,
+      #true-shuffle-dock[data-state="active"] .ts-active { opacity: 1; pointer-events: auto; }
+      #true-shuffle-dock .ts-idle {
+        padding: 0 16px 0 14px; margin: 0; border: 0; background: none;
+        color: inherit; font: inherit; cursor: pointer;
+      }
+      #true-shuffle-dock .ts-idle:disabled { opacity: .6; cursor: default; }
+      #true-shuffle-dock .ts-active { padding: 0 4px 0 14px; }
+      #true-shuffle-dock .ts-count { color: #aaa; font-weight: 400; margin-right: 4px; }
+      #true-shuffle-dock .ts-stop {
         border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer;
         background: rgba(255,255,255,.1); color: #fff; font: inherit;
       }
-      #true-shuffle-bar .ts-stop:hover { background: rgba(255,255,255,.2); }
-      #true-shuffle-btn {
-        position: fixed; left: 16px; bottom: 136px; z-index: 99999;
-        display: flex; align-items: center; gap: 8px; padding: 10px 18px 10px 14px;
-        border: 0; border-radius: 999px; cursor: pointer; background: #fff; color: #030303;
-        font-size: 14px; font-weight: 500; box-shadow: 0 4px 32px rgba(0,0,0,.5);
-      }
-      #true-shuffle-btn:hover { background: #e6e6e6; }
-      #true-shuffle-btn:disabled { opacity: .6; cursor: default; }
+      #true-shuffle-dock .ts-stop:hover { background: rgba(255,255,255,.2); }
     `;
     document.head.appendChild(st);
   }
@@ -400,7 +411,7 @@
       } else {
         clear(); // the user picked something else in YT Music: leave the shuffle
         settledId = null;
-        renderBar();
+        renderDock();
       }
       return;
     }
@@ -410,46 +421,77 @@
     if (lastRemaining >= 0 && lastRemaining < 0.7) next();
   }, 150);
 
-  // ---------- UI ----------
-  function renderBtn() {
-    const onPlaylist = isEnabled() && showButton() && location.pathname.startsWith('/playlist') && playlistIdFromUrl();
-    let btn = document.getElementById(BTN_ID);
-    if (!onPlaylist) { if (btn) btn.remove(); return; }
-    if (btn) return;
+  // ---------- UI: one dock that morphs between button and progress pill ----------
+  let dock = null, idleLayer = null, idleText = null, activeLayer = null, countEl = null;
+
+  function sizeDock() {
+    if (!dock) return;
+    const layer = dock.dataset.state === 'active' ? activeLayer : idleLayer;
+    dock.style.width = `${layer.offsetWidth + 2}px`; // +2 for the border
+  }
+  function setIdleLabel(t) {
+    if (!dock) return;
+    idleText.textContent = t || 'True Shuffle';
+    idleLayer.disabled = !!t;
+    sizeDock();
+  }
+  function buildDock() {
     ensureStyle();
-    btn = document.createElement('button');
-    btn.id = BTN_ID;
-    const setText = (t) => {
-      btn.replaceChildren(iconEl('shuffle'), document.createTextNode(t || 'True Shuffle'));
-      btn.disabled = !!t;
-    };
-    setText(null);
-    btn.addEventListener('click', () => startShuffle({ setLabel: setText }));
-    document.body.appendChild(btn);
+    dock = document.createElement('div');
+    dock.id = DOCK_ID;
+
+    idleLayer = document.createElement('button');
+    idleLayer.className = 'ts-layer ts-idle';
+    idleText = textEl('True Shuffle');
+    idleLayer.append(iconEl('shuffle'), idleText);
+    idleLayer.addEventListener('click', () => startShuffle({ setLabel: setIdleLabel }));
+
+    activeLayer = document.createElement('div');
+    activeLayer.className = 'ts-layer ts-active';
+    countEl = textEl('', 'ts-count');
+    const stop = document.createElement('button');
+    stop.className = 'ts-stop';
+    stop.textContent = 'Stop';
+    stop.title = 'End true shuffle and return to normal YT Music behavior';
+    stop.addEventListener('click', () => { clear(); renderDock(); });
+    activeLayer.append(iconEl('shuffle'), textEl('Shuffled'), countEl, stop);
+
+    dock.append(idleLayer, activeLayer);
+    document.body.appendChild(dock);
   }
 
-  function renderBar() {
+  function renderDock() {
     const s = load();
-    let bar = document.getElementById(BAR_ID);
-    if (!s || !isEnabled() || !showProgress()) { if (bar) bar.remove(); return; }
-    if (!bar) {
-      ensureStyle();
-      bar = document.createElement('div');
-      bar.id = BAR_ID;
-      const stop = document.createElement('button');
-      stop.className = 'ts-stop';
-      stop.textContent = 'Stop';
-      stop.title = 'End true shuffle and return to normal YT Music behavior';
-      stop.addEventListener('click', () => { clear(); renderBar(); });
-      bar.append(iconEl('shuffle'), textEl('Shuffled'), textEl('', 'ts-count'), stop);
-      document.body.appendChild(bar);
+    const on = isEnabled();
+    const onPlaylist = location.pathname.startsWith('/playlist') && !!playlistIdFromUrl();
+    // Progress wins while shuffling (on any page); otherwise the button, on playlist pages.
+    const state = on && s && showProgress() ? 'active' : on && showButton() && onPlaylist ? 'idle' : null;
+
+    if (!state) {
+      if (dock) { dock.remove(); dock = null; }
+      return;
     }
-    bar.querySelector('.ts-count').textContent = `${s.idx + 1} / ${s.order.length}`;
+    if (dock && !dock.isConnected) dock = null; // YT Music re-rendered the page
+    const fresh = !dock;
+    if (fresh) buildDock();
+    if (state === 'active') countEl.textContent = `${s.idx + 1} / ${s.order.length}`;
+    if (dock.dataset.state !== state) {
+      dock.dataset.state = state;
+      if (fresh) {
+        dock.style.transition = 'none'; // appear at the right size, don't animate from 0
+        sizeDock();
+        void dock.offsetWidth;
+        dock.style.transition = '';
+      } else {
+        sizeDock(); // animates the morph
+      }
+    } else {
+      sizeDock(); // count text may have changed width
+    }
   }
 
   setInterval(() => {
     if (!isEnabled() && load()) clear(); // toggled off: hand control back to YT Music
-    renderBtn();
-    renderBar();
+    renderDock();
   }, 1000);
 })();
