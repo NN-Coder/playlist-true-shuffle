@@ -184,6 +184,19 @@
   function playIndex(i) {
     const s = load();
     if (!s || !s.order.length) return;
+    if (i >= s.order.length) {
+      // Finished a full pass: every song has played once. Start a fresh random order
+      // rather than repeating the same one, and don't open with the song just played.
+      const last = s.order[s.order.length - 1];
+      let order = shuffle(s.order);
+      if (order.length > 1 && order[0] === last) {
+        const j = 1 + randInt(order.length - 1);
+        [order[0], order[j]] = [order[j], order[0]];
+      }
+      s.order = order;
+      i = 0;
+      showToast('Playlist finished · reshuffled', { kind: 'ok' });
+    }
     s.idx = ((i % s.order.length) + s.order.length) % s.order.length;
     save(s);
     goTo(s.order[s.idx]);
